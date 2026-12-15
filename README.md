@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="crates/nkg-desktop/assets/nkg-icon-master.png" alt="NKG Uni Text Edit" width="360" />
-</p>
+![Uni Text Edit 概念图：超大文件，按需加载，即开即看，搜索命中，直接高亮](docs/assets/concept.webp)
 
 # NKG Uni Text Edit
 
