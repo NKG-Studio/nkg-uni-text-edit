@@ -9,7 +9,9 @@
 [下载 Windows x64 压缩包](https://github.com/NKG-Studio/nkg-uni-text-edit/releases/latest)，解压后运行 `nkg-text-viewer.exe`。
 
 - 把文件拖进窗口，输入关键词，点击搜索结果跳到原文。
-- 按 `Ctrl+E` 编辑完整的 UTF-8 行，按 `Ctrl+Shift+S` 另存副本。超长行片段和损坏的 UTF-8 行只读。
+- 按 `Ctrl+E` 在正文中编辑，支持跨行剪切和粘贴。按 `Ctrl+Z` 撤销，`Ctrl+Y` 重做，`Ctrl+Shift+S` 另存副本。
+- 再按 `Ctrl+E` 查看原文，编辑稿会保留。搜索和结构索引仍对应原文；要搜索修改后的内容，请打开保存的副本。
+- 复制和剪切单次最多 64 MiB，超过上限会保留选区并提示。直接删除或替换选区不受这个限制。
 - 在程序目录打开 PowerShell，可以直接搜索日志或对比两个文件：
 
 ```powershell

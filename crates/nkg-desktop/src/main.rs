@@ -2,7 +2,8 @@
 
 mod app;
 mod binary_template;
-mod edit;
+mod draft;
+mod draft_ui;
 mod json;
 mod theme;
 mod xml;

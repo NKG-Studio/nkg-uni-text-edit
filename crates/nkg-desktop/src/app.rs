@@ -1,6 +1,7 @@
 use crate::{
     binary_template::{BinaryParseResult, MAX_TEMPLATE_SOURCE_BYTES, parse_binary_template},
-    edit::{LinePatch, save_patched_copy},
+    draft::Draft,
+    draft_ui::DraftEditor,
     json::{JsonNodeKind, JsonOutline, format_json_to_temp, scan_json_outline},
     theme,
     xml::{XmlOutline, canonicalize_xml_to_temp, format_xml_to_temp, scan_xml_outline},
@@ -18,7 +19,7 @@ use nkg_text_engine::{
     highlights_for_window,
 };
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -486,7 +487,7 @@ struct StructuredPrepareTask {
 
 enum SaveEvent {
     Progress { source_bytes: u64, total_bytes: u64 },
-    Finished(Result<(PathBuf, u64), String>),
+    Finished(Result<(PathBuf, u64, u64), String>),
 }
 
 struct SaveTask {
@@ -702,9 +703,9 @@ struct DocumentView {
     selected_search_hit: Option<(u64, u64)>,
     search_select_all: bool,
     edit_mode: bool,
-    edits: BTreeMap<u64, LinePatch>,
-    editing_line: Option<u64>,
-    edit_buffer: String,
+    draft: Draft,
+    draft_editor: DraftEditor,
+    saved_revision: u64,
     save_task: Option<SaveTask>,
     save_progress: Option<(u64, u64)>,
     is_json: bool,
@@ -766,6 +767,7 @@ impl DocumentView {
         let original_file_len = document.len();
         Ok(Self {
             path,
+            draft: Draft::new(Arc::clone(&document)),
             document,
             window,
             requested_offset: 0,
@@ -804,9 +806,8 @@ impl DocumentView {
             selected_search_hit: None,
             search_select_all: false,
             edit_mode: false,
-            edits: BTreeMap::new(),
-            editing_line: None,
-            edit_buffer: String::new(),
+            draft_editor: DraftEditor::default(),
+            saved_revision: 0,
             save_task: None,
             save_progress: None,
             is_json,
@@ -858,7 +859,7 @@ impl DocumentView {
     }
 
     fn dirty(&self) -> bool {
-        !self.edits.is_empty()
+        self.draft.dirty() && self.draft.revision() != self.saved_revision
     }
 
     fn refresh_source_if_changed(&mut self) -> Result<bool, String> {
@@ -867,9 +868,9 @@ impl DocumentView {
             Ok(false) => {}
             Err(error) => return Err(error.to_string()),
         }
-        if self.dirty() {
+        if self.draft.dirty() {
             return Err(
-                "文件已被外部修改，但当前视图还有未保存编辑；请先保存副本后再重新打开".into(),
+                "源文件已被外部修改，无法安全刷新编辑稿；请保留当前标签并检查源文件".into(),
             );
         }
         if self.save_task.is_some() {
@@ -902,7 +903,8 @@ impl DocumentView {
     }
 
     fn can_switch_to_formatted_view(&self) -> bool {
-        !self.dirty()
+        !self.edit_mode
+            && !self.draft.dirty()
             && self.save_task.is_none()
             && self.search_task.is_none()
             && self.search_sessions.is_empty()
@@ -922,6 +924,9 @@ impl DocumentView {
         self.document.cancel_background_index();
         document.start_background_index();
         self.overview_estimated_total_lines = estimate_total_lines(document.len(), &window);
+        self.draft = Draft::new(Arc::clone(&document));
+        self.draft_editor = DraftEditor::default();
+        self.saved_revision = 0;
         self.document = document;
         self.window = window;
         self.requested_offset = 0;
@@ -934,9 +939,6 @@ impl DocumentView {
         self.editor_select_all = false;
         self.selected_search_hit = None;
         self.search_select_all = false;
-        self.editing_line = None;
-        self.edit_buffer.clear();
-        self.edits.clear();
         self.highlights.clear();
         if let Some(task) = &self.binary_template_task {
             task.cancel.store(true, Ordering::Release);
@@ -968,102 +970,19 @@ impl DocumentView {
     fn toggle_edit_mode(&mut self) {
         self.edit_mode = !self.edit_mode;
         if self.edit_mode {
-            self.status_message = "编辑模式：选择完整文本行后可修改；Ctrl+Shift+S 保存副本".into();
-            if let Some(line) = self.selected_editor_line {
-                self.begin_edit_line(line);
-            }
+            let visible = self.visible_row.and_then(|i| self.window.lines.get(i));
+            let source = self.selected_editor_line
+                .or_else(|| visible.map(|line| line.byte_start))
+                .unwrap_or(self.requested_offset);
+            self.draft_editor.jump(self.draft.offset_from_source(source));
+            self.status_message = "直接在正文编辑；Ctrl+Z 撤销，Ctrl+Shift+S 保存副本".into();
         } else {
-            self.editing_line = None;
-            self.edit_buffer.clear();
-            self.status_message = if self.dirty() {
-                format!("已退出编辑模式，仍有 {} 行未保存修改", self.edits.len())
+            self.status_message = if self.draft.dirty() {
+                "正在查看原文；按 Ctrl+E 返回编辑稿".into()
             } else {
-                "已退出编辑模式".into()
+                "查看原文".into()
             };
         }
-    }
-
-    fn begin_edit_line(&mut self, byte_start: u64) {
-        let Some(line) = self
-            .window
-            .lines
-            .iter()
-            .find(|line| line.byte_start == byte_start)
-        else {
-            self.status_message = "所选行不在当前窗口中".into();
-            return;
-        };
-        if line.prefix_truncated || line.suffix_truncated || line.utf8_lossy {
-            self.status_message = "超长行片段或非 UTF-8 行暂不允许直接编辑".into();
-            return;
-        }
-        self.editing_line = Some(byte_start);
-        self.edit_buffer = self
-            .edits
-            .get(&byte_start)
-            .map_or_else(|| line.text.clone(), |patch| patch.replacement.clone());
-        self.status_message = format!("正在编辑字节 {byte_start} 所在行");
-    }
-
-    fn update_current_edit(&mut self) {
-        let Some(byte_start) = self.editing_line else {
-            return;
-        };
-        let Some(line) = self
-            .window
-            .lines
-            .iter()
-            .find(|line| line.byte_start == byte_start)
-        else {
-            return;
-        };
-        if self.edit_buffer == line.text {
-            self.edits.remove(&byte_start);
-        } else {
-            let line_ending_bytes = match line.line_ending {
-                nkg_text_engine::LineEnding::CrLf => 2,
-                nkg_text_engine::LineEnding::Lf => 1,
-                nkg_text_engine::LineEnding::None => 0,
-            };
-            self.edits.insert(
-                byte_start,
-                LinePatch {
-                    original_end: line.byte_end.saturating_sub(line_ending_bytes),
-                    replacement: self.edit_buffer.clone(),
-                },
-            );
-        }
-        self.status_message = format!("{} 行已修改，尚未保存", self.edits.len());
-    }
-
-    fn revert_current_edit(&mut self) {
-        let Some(byte_start) = self.editing_line else {
-            return;
-        };
-        self.edits.remove(&byte_start);
-        if let Some(line) = self
-            .window
-            .lines
-            .iter()
-            .find(|line| line.byte_start == byte_start)
-        {
-            self.edit_buffer.clone_from(&line.text);
-        }
-        self.status_message = "已撤销当前行修改".into();
-    }
-
-    fn clear_all_edits(&mut self) {
-        self.edits.clear();
-        if let Some(byte_start) = self.editing_line
-            && let Some(line) = self
-                .window
-                .lines
-                .iter()
-                .find(|line| line.byte_start == byte_start)
-        {
-            self.edit_buffer.clone_from(&line.text);
-        }
-        self.status_message = "已撤销全部修改".into();
     }
 
     fn start_save_copy(&mut self, destination: PathBuf, context: &egui::Context) {
@@ -1076,22 +995,19 @@ impl DocumentView {
             return;
         }
 
-        let document = Arc::clone(&self.document);
-        let patches = self.edits.clone();
+        let draft = self.draft.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let (sender, receiver) = mpsc::channel();
         let repaint_context = context.clone();
         let worker_destination = destination.clone();
-        let total = document.len();
+        let total = draft.len();
 
         std::thread::Builder::new()
             .name("nkg-save-copy".into())
             .spawn(move || {
                 let mut next_progress = 0_u64;
-                let result = save_patched_copy(
-                    &document,
-                    &patches,
+                let result = draft.save_copy(
                     &worker_destination,
                     &worker_cancel,
                     |source_bytes, total_bytes| {
@@ -1105,7 +1021,7 @@ impl DocumentView {
                         }
                     },
                 )
-                .map(|bytes| (worker_destination, bytes));
+                .map(|bytes| (worker_destination, bytes, draft.revision()));
                 let _ = sender.send(SaveEvent::Finished(result));
                 repaint_context.request_repaint();
             })
@@ -1297,7 +1213,6 @@ impl DocumentView {
         } else {
             self.editor_stick_to_bottom = true;
         }
-        self.editing_line = None;
         self.selected_json_node = None;
         self.selected_xml_node = None;
     }
@@ -1324,7 +1239,6 @@ impl DocumentView {
             self.editor_scroll_offset = Some(0.0);
             self.requested_offset = 0;
         }
-        self.editing_line = None;
         self.selected_json_node = None;
         self.selected_xml_node = None;
     }
@@ -1478,6 +1392,9 @@ impl DocumentView {
         match read_centered_window(&self.document, offset) {
             Ok(window) => {
                 let offset = offset.min(self.document.len());
+                if self.edit_mode {
+                    self.draft_editor.jump(self.draft.offset_from_source(offset));
+                }
                 self.requested_offset = offset;
                 self.window = window;
                 self.visible_row = None;
@@ -1531,9 +1448,6 @@ impl DocumentView {
         self.editor_select_all = false;
         self.selected_json_node = None;
         self.selected_xml_node = None;
-        if self.edit_mode {
-            self.begin_edit_line(byte_start);
-        }
     }
 
     fn begin_editor_text_selection(&mut self) {
@@ -1714,7 +1628,8 @@ impl DocumentView {
                     save_finished = true;
                     self.save_progress = None;
                     self.status_message = match result {
-                        Ok((path, bytes)) => {
+                        Ok((path, bytes, revision)) => {
+                            self.saved_revision = revision;
                             format!("已保存副本：{}（{}）", path.display(), format_bytes(bytes))
                         }
                         Err(error) => format!("保存失败：{error}"),
@@ -2649,8 +2564,9 @@ impl NkgApp {
             return;
         }
         if self.tabs[index].dirty() {
-            self.global_message =
-                "该标签仍有未保存修改；请先保存副本或在编辑栏中撤销全部修改".into();
+            self.tabs[index].status_message =
+                "该标签有未保存修改；请保存副本，或进入编辑模式后撤销修改".into();
+            self.active_tab = index;
             return;
         }
         let closing_path = self.tabs[index].path.clone();
@@ -2733,6 +2649,15 @@ impl NkgApp {
         }
     }
 
+    fn toggle_active_editor(&mut self) {
+        if self.sidebar_mode == SidebarMode::Compare {
+            self.sidebar_mode = SidebarMode::Explorer;
+        }
+        if let Some(tab) = self.active_mut() {
+            tab.toggle_edit_mode();
+        }
+    }
+
     fn keyboard_shortcuts(&mut self, context: &egui::Context) {
         if context.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, Key::O)) {
             self.open_dialog();
@@ -2742,17 +2667,19 @@ impl NkgApp {
             self.sidebar_visible = true;
             self.search_focus_requested = true;
         }
-        if context.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, Key::E))
-            && let Some(tab) = self.active_mut()
-        {
-            tab.toggle_edit_mode();
+        if context.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, Key::E)) {
+            self.toggle_active_editor();
         }
         let mut save_modifiers = egui::Modifiers::CTRL;
         save_modifiers.shift = true;
         if context.input_mut(|input| input.consume_key(save_modifiers, Key::S)) {
             self.save_copy_dialog(context);
         }
-        if !context.egui_wants_keyboard_input() && self.sidebar_mode != SidebarMode::Compare {
+        let editing = self.active().is_some_and(|tab| tab.edit_mode);
+        if !editing
+            && !context.egui_wants_keyboard_input()
+            && self.sidebar_mode != SidebarMode::Compare
+        {
             if context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::PageDown))
                 && let Some(tab) = self.active_mut()
             {
@@ -2764,7 +2691,8 @@ impl NkgApp {
                 tab.page_up();
             }
         }
-        let select_all = !context.egui_wants_keyboard_input()
+        let select_all = !editing
+            && !context.egui_wants_keyboard_input()
             && context.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, Key::A));
         if select_all && let Some(tab) = self.active_mut() {
             tab.select_all();
@@ -2858,16 +2786,15 @@ impl NkgApp {
                     .add_enabled(
                         self.active().is_some(),
                         egui::Button::new(if edit_mode {
-                            "退出编辑  Ctrl+E"
+                            "查看原文  Ctrl+E"
                         } else {
                             "编辑  Ctrl+E"
                         })
                         .selected(edit_mode),
                     )
                     .clicked()
-                    && let Some(tab) = self.active_mut()
                 {
-                    tab.toggle_edit_mode();
+                    self.toggle_active_editor();
                 }
                 let response = content_ui.add_sized(
                     [actions.available_width(), theme::CONTROL_HEIGHT],
@@ -3054,6 +2981,9 @@ impl NkgApp {
             ui.label("请先打开一个文件");
             return;
         };
+        if tab.draft.dirty() {
+            ui.weak("搜索范围是原文；结果跳转到编辑稿中对应的位置。");
+        }
 
         let query_char_count = tab.query.chars().count();
         let mut output = theme::field(&mut tab.query, "字面量搜索").show(ui);
@@ -3255,7 +3185,7 @@ impl NkgApp {
         if let Some(error) = &tab.json_index_error {
             ui.colored_label(theme::ERROR, error);
         }
-        if tab.dirty() {
+        if tab.draft.dirty() {
             ui.label(
                 RichText::new("结构索引对应原文件；保存副本后重新打开可刷新结构")
                     .small()
@@ -3421,7 +3351,7 @@ impl NkgApp {
         if let Some(error) = &tab.xml_index_error {
             ui.colored_label(theme::ERROR, error);
         }
-        if tab.dirty() {
+        if tab.draft.dirty() {
             ui.label(
                 RichText::new("结构索引对应原文件；保存副本后重新打开可刷新结构")
                     .small()
@@ -3825,7 +3755,8 @@ impl NkgApp {
     }
 
     fn show_file_overview(&mut self, root: &mut egui::Ui) {
-        if self.sidebar_mode == SidebarMode::Compare || self.active().is_none() {
+        if self.sidebar_mode == SidebarMode::Compare || self.active().is_none_or(|tab| tab.edit_mode)
+        {
             return;
         }
         egui::Panel::right("whole_file_overview")
@@ -3939,7 +3870,7 @@ impl NkgApp {
                             ui.image((self.title_bar_icon.id(), egui::Vec2::splat(48.0)));
                             ui.label(RichText::new("NKG Uni Text Edit").size(21.0).strong());
                             ui.label(
-                                RichText::new("面向上百 GB 文本的查看、补丁编辑、搜索与对比工具")
+                                RichText::new("面向上百 GB 文本的查看、编辑、搜索与对比工具")
                                     .color(theme::MUTED),
                             );
                             ui.add_space(6.0);
@@ -3967,8 +3898,16 @@ impl NkgApp {
                 let Some(tab) = self.active_mut() else {
                     return; // The last tab was just closed.
                 };
-                show_document_bars(ui, tab);
-                show_text_window(ui, tab);
+                if tab.edit_mode {
+                    ui.push_id(&tab.path, |ui| {
+                        if let Err(error) = tab.draft_editor.show(ui, &mut tab.draft) {
+                            tab.status_message = error;
+                        }
+                    });
+                } else {
+                    show_document_bars(ui, tab);
+                    show_text_window(ui, tab);
+                }
             });
     }
 
@@ -4116,13 +4055,19 @@ impl NkgApp {
                             ui.separator();
                             ui.label(format!(
                                 "{} · {}",
-                                format_bytes(tab.document.len()),
-                                if tab.edit_mode {
-                                    format!("编辑模式 · {} 行修改", tab.edits.len())
-                                } else if tab.document.snapshot().readonly {
-                                    "文件只读".into()
+                                format_bytes(if tab.edit_mode {
+                                    tab.draft.len()
                                 } else {
-                                    "查看模式".into()
+                                    tab.document.len()
+                                }),
+                                if tab.edit_mode {
+                                    "编辑稿"
+                                } else if tab.draft.dirty() {
+                                    "原文 · Ctrl+E 返回编辑稿"
+                                } else if tab.document.snapshot().readonly {
+                                    "文件只读"
+                                } else {
+                                    "查看模式"
                                 }
                             ));
                         });
@@ -5631,7 +5576,6 @@ fn show_text_window(ui: &mut egui::Ui, tab: &mut DocumentView) {
     let query = &tab.query;
     let selected_editor_line = tab.selected_editor_line;
     let editor_select_all = tab.editor_select_all;
-    let edits = &tab.edits;
     let syntax = if tab.is_json {
         DocumentSyntax::Json
     } else if tab.is_xml {
@@ -5639,7 +5583,6 @@ fn show_text_window(ui: &mut egui::Ui, tab: &mut DocumentView) {
     } else {
         DocumentSyntax::Plain
     };
-    let edit_mode = tab.edit_mode;
     let center_offset = tab.editor_center_offset.take();
     let mut visible_rows = 0..0;
     let mut selected_line = None;
@@ -5677,32 +5620,21 @@ fn show_text_window(ui: &mut egui::Ui, tab: &mut DocumentView) {
         for row in rows {
             let line = &tab.window.lines[row];
             let is_selected = editor_select_all || selected_editor_line == Some(line.byte_start);
-            let edited_text = edits
-                .get(&line.byte_start)
-                .map(|patch| patch.replacement.replace(['\r', '\n'], " ↵ "));
-            let text = edited_text.as_deref().unwrap_or(line.text.as_str());
-            let line_highlights = if edited_text.is_some() {
-                &[][..]
-            } else {
-                highlights.as_slice()
-            };
             let action = show_text_row(
                 ui,
                 line,
                 row,
                 row_height,
                 TextRowOptions {
-                    text,
-                    highlights: line_highlights,
+                    text: &line.text,
+                    highlights,
                     query,
                     selected: is_selected,
-                    modified: edited_text.is_some(),
                     syntax: if is_selected {
                         DocumentSyntax::Plain
                     } else {
                         syntax
                     },
-                    edit_mode,
                 },
             );
             if action.select_line {
@@ -5842,56 +5774,6 @@ fn show_document_bars(ui: &mut egui::Ui, tab: &mut DocumentView) {
             }
         }
     }
-
-    if !tab.edit_mode {
-        return;
-    }
-    theme::card().show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!("编辑补丁：{} 行", tab.edits.len()))
-                    .strong()
-                    .color(theme::WARNING),
-            );
-            if ui
-                .add_enabled(tab.editing_line.is_some(), egui::Button::new("撤销当前行"))
-                .clicked()
-            {
-                tab.revert_current_edit();
-            }
-            if ui
-                .add_enabled(!tab.edits.is_empty(), egui::Button::new("撤销全部"))
-                .clicked()
-            {
-                tab.clear_all_edits();
-            }
-            ui.label(
-                RichText::new("Ctrl+Shift+S 保存副本")
-                    .small()
-                    .color(theme::MUTED),
-            );
-        });
-        if let Some(byte_start) = tab.editing_line {
-            ui.label(
-                RichText::new(format!("原文件字节 {byte_start}；允许输入换行"))
-                    .small()
-                    .color(theme::MUTED),
-            );
-            if egui::TextEdit::multiline(&mut tab.edit_buffer)
-                .margin(egui::Margin::symmetric(6, 4))
-                .font(TextStyle::Monospace)
-                .desired_width(f32::INFINITY)
-                .desired_rows(2)
-                .show(ui)
-                .response
-                .changed()
-            {
-                tab.update_current_edit();
-            }
-        } else {
-            ui.label("点击正文行号选择要编辑的完整文本行");
-        }
-    });
 }
 
 fn show_horizontal_scrollbar(
@@ -6026,9 +5908,7 @@ struct TextRowOptions<'a> {
     highlights: &'a [HighlightSpan],
     query: &'a str,
     selected: bool,
-    modified: bool,
     syntax: DocumentSyntax,
-    edit_mode: bool,
 }
 
 fn show_text_row(
@@ -6083,17 +5963,9 @@ fn show_text_row(
     ui.painter().text(
         number_rect.right_center(),
         egui::Align2::RIGHT_CENTER,
-        if options.modified {
-            format!("{line_number:>7} ●")
-        } else {
-            format!("{line_number:>9}")
-        },
+        format!("{line_number:>9}"),
         FontId::monospace(13.0),
-        if options.modified {
-            theme::WARNING
-        } else {
-            secondary_text_color
-        },
+        secondary_text_color,
     );
 
     let galley_pos = egui::pos2(
@@ -6110,8 +5982,7 @@ fn show_text_row(
     );
 
     TextRowAction {
-        select_line: number_response.clicked()
-            || (options.edit_mode && text_response.double_clicked()),
+        select_line: number_response.clicked(),
         begin_text_selection: text_response.clicked() || text_response.drag_started(),
     }
 }
@@ -6901,29 +6772,91 @@ mod tests {
     }
 
     #[test]
-    fn edit_mode_records_and_reverts_a_line_patch() {
+    fn draft_survives_view_mode_and_saving_an_earlier_revision() {
         let mut file = tempfile::NamedTempFile::new().unwrap();
         write!(file, "alpha\r\nbeta\n").unwrap();
         file.flush().unwrap();
         let mut view = DocumentView::open(file.path().to_path_buf()).unwrap();
 
         view.toggle_edit_mode();
-        view.select_editor_line(0);
-        view.edit_buffer = "ALPHA\ninserted".into();
-        view.update_current_edit();
+        view.draft.replace(2..8, "文\n本").unwrap();
+        let saved = view.draft.clone();
+        view.toggle_edit_mode();
+        view.toggle_edit_mode();
+        let mut result = [0; 32];
+        let n = view.draft.read(0, &mut result).unwrap();
+        assert_eq!(&result[..n], "al文\n本eta\n".as_bytes());
 
-        assert!(view.dirty());
-        assert_eq!(
-            view.edits.get(&0),
-            Some(&LinePatch {
-                original_end: 5,
-                replacement: "ALPHA\ninserted".into(),
-            })
+        view.draft.replace(0..2, "").unwrap();
+        view.saved_revision = saved.revision();
+        assert!(
+            view.dirty(),
+            "saving the older snapshot must not clear later changes"
         );
-
-        view.revert_current_edit();
+        view.draft.undo();
         assert!(!view.dirty());
-        assert_eq!(view.edit_buffer, "alpha");
+        assert!(view.draft.dirty(), "saved copy still differs from the source");
+    }
+
+    #[test]
+    fn draft_editor_shortcuts_replace_document_from_the_central_panel() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(b"first\r\nsecond\nthird").unwrap();
+        file.flush().unwrap();
+        let view = DocumentView::open(file.path().into()).unwrap();
+        let ctx = egui::Context::default();
+        let icon = ctx.load_texture(
+            "test-icon",
+            egui::ColorImage::filled([1, 1], Color32::WHITE),
+            Default::default(),
+        );
+        let mut app = NkgApp {
+            tabs: vec![view],
+            diff: None,
+            search_comparison_left: None,
+            search_comparison: None,
+            active_tab: 0,
+            sidebar_mode: SidebarMode::Explorer,
+            sidebar_visible: false,
+            path_input: String::new(),
+            global_message: String::new(),
+            search_focus_requested: false,
+            title_bar_icon: icon,
+            backdrop: theme::Backdrop::new(&ctx),
+        };
+        let shortcut = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers { command: true, ctrl: true, ..Default::default() },
+        };
+        let mut frame = |events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 560.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    app.keyboard_shortcuts(&ctx);
+                    app.show_editor(ui);
+                },
+            )
+        };
+        frame(vec![shortcut(Key::E)]);
+        frame(vec![shortcut(Key::A)]);
+        frame(vec![egui::Event::Paste("替换\n全文".into())]);
+        frame(vec![shortcut(Key::Z)]);
+        frame(vec![shortcut(Key::Y)]);
+        let view = app.active().unwrap();
+        let mut result = [0; 64];
+        let n = view.draft.read(0, &mut result).unwrap();
+        assert_eq!(&result[..n], "替换\r\n全文".as_bytes());
+        assert_eq!(std::fs::read(file.path()).unwrap(), b"first\r\nsecond\nthird");
     }
 
     #[test]
