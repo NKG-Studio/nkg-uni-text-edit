@@ -38,13 +38,10 @@ const SEARCH_PREVIEW_CACHE_LIMIT: usize = 512;
 const SEARCH_PREVIEW_BYTES: usize = 16 * 1024;
 const SEARCH_PREVIEW_LINE_SCAN_BYTES: usize = 256 * 1024;
 const MAX_SEARCH_SESSIONS: usize = 8;
-const TITLE_BAR_CONTROL_HEIGHT: f32 = 26.0;
-const TAB_BAR_HEIGHT: f32 = 36.0;
-const TAB_HORIZONTAL_PADDING: f32 = 10.0;
-const TAB_LABEL_HORIZONTAL_PADDING: f32 = 4.0;
-const TAB_LABEL_HEIGHT: f32 = 24.0;
+const WINDOW_CONTROL_WIDTH: f32 = 36.0;
+const TAB_HORIZONTAL_PADDING: f32 = 6.0;
 const TAB_CLOSE_SIZE: f32 = 20.0;
-const TAB_CONTENT_GAP: f32 = 6.0;
+const TAB_CONTENT_GAP: f32 = 4.0;
 const SEARCH_RESULT_ROW_HEIGHT: f32 = 24.0;
 const SEARCH_RESULT_SCROLLBAR_WIDTH: f32 = 14.0;
 const SEARCH_RESULT_MIN_THUMB_HEIGHT: f32 = 18.0;
@@ -58,11 +55,6 @@ const SEARCH_RESULT_INDEX_WIDTH: f32 = 78.0;
 const SEARCH_RESULT_LINE_WIDTH: f32 = 112.0;
 const MIN_FILE_OVERVIEW_THUMB_HEIGHT: f32 = 28.0;
 const MAX_FILE_OVERVIEW_THUMB_HEIGHT: f32 = 120.0;
-const HOME_TITLE_SIZE: f32 = 28.0;
-const HOME_SUBTITLE_SIZE: f32 = 16.0;
-const HOME_ACTION_TEXT_SIZE: f32 = 16.0;
-const HOME_ACTION_SIZE: egui::Vec2 = egui::vec2(190.0, 40.0);
-const HOME_HINT_SIZE: f32 = 14.0;
 const BUILD_ID: &str = "20260824-live-refresh-v5";
 const STRUCTURE_TREE_PAGE_SIZE: usize = 1_000;
 const MAX_STRUCTURED_DIFF_BYTES: u64 = 256 * 1024 * 1024;
@@ -250,7 +242,7 @@ fn show_json_tree_node(
         if current_selection == Some(node_id) {
             ui.painter().rect_stroke(
                 response.header_response.rect,
-                2.0,
+                theme::RADIUS,
                 egui::Stroke::new(1.0, theme::ACCENT),
                 egui::StrokeKind::Inside,
             );
@@ -343,7 +335,7 @@ fn show_xml_tree_node(
         if current_selection == Some(node_id) {
             ui.painter().rect_stroke(
                 response.header_response.rect,
-                2.0,
+                theme::RADIUS,
                 egui::Stroke::new(1.0, theme::ACCENT),
                 egui::StrokeKind::Inside,
             );
@@ -436,7 +428,7 @@ fn show_binary_tree_node(
     if current_selection == Some(node_id) {
         ui.painter().rect_stroke(
             response.header_response.rect,
-            2.0,
+            theme::RADIUS,
             egui::Stroke::new(1.0, theme::ACCENT),
             egui::StrokeKind::Inside,
         );
@@ -2519,6 +2511,7 @@ pub struct NkgApp {
     global_message: String,
     search_focus_requested: bool,
     title_bar_icon: egui::TextureHandle,
+    backdrop: theme::Backdrop,
 }
 
 impl NkgApp {
@@ -2552,6 +2545,7 @@ impl NkgApp {
             global_message: "就绪".into(),
             search_focus_requested: false,
             title_bar_icon,
+            backdrop: theme::Backdrop::new(&context.egui_ctx),
         };
         if let Some(path) = initial_path {
             app.path_input = path.display().to_string();
@@ -2781,20 +2775,17 @@ impl NkgApp {
         }
     }
 
-    fn show_top_bar(&mut self, root: &mut egui::Ui) {
+    fn show_top_bar(&mut self, root: &mut egui::Ui, frost: theme::Frost) {
         let maximized = root
             .ctx()
             .input(|input| input.viewport().maximized.unwrap_or(false));
-        egui::Panel::top("title_bar")
-            .exact_size(40.0)
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::PANEL)
-                    .stroke(egui::Stroke::new(1.0, theme::BORDER)),
-            )
-            .show(root, |ui| {
+        frost.panel(
+            root,
+            egui::Panel::top("title_bar").exact_size(48.0),
+            theme::glass(),
+            |ui| {
                 let title_bar_rect = ui.available_rect_before_wrap();
-                let controls_width = 3.0 * 46.0;
+                let controls_width = 3.0 * WINDOW_CONTROL_WIDTH + 6.0;
                 let content_rect = egui::Rect::from_min_max(
                     title_bar_rect.min,
                     egui::pos2(title_bar_rect.max.x - controls_width, title_bar_rect.max.y),
@@ -2810,10 +2801,12 @@ impl NkgApp {
                         .max_rect(content_rect)
                         .layout(Layout::left_to_right(Align::Center)),
                 );
-                let (drag_rect, drag_response) = content_ui
-                    .allocate_exact_size(egui::vec2(190.0, 40.0), Sense::click_and_drag());
+                let (drag_rect, drag_response) = content_ui.allocate_exact_size(
+                    egui::vec2(170.0, content_rect.height()),
+                    Sense::click_and_drag(),
+                );
                 let icon_rect = egui::Rect::from_center_size(
-                    egui::pos2(drag_rect.left() + 22.0, drag_rect.center().y),
+                    egui::pos2(drag_rect.left() + 14.0, drag_rect.center().y),
                     egui::vec2(24.0, 24.0),
                 );
                 content_ui.painter().image(
@@ -2826,8 +2819,8 @@ impl NkgApp {
                     egui::pos2(icon_rect.right() + 8.0, drag_rect.center().y),
                     egui::Align2::LEFT_CENTER,
                     "NKG Uni Text Edit",
-                    FontId::proportional(13.0),
-                    Color32::from_rgb(230, 230, 230),
+                    FontId::proportional(15.0),
+                    theme::TEXT,
                 );
                 let drag_response = drag_response.on_hover_cursor(egui::CursorIcon::Grab);
                 if drag_response.double_clicked() {
@@ -2839,67 +2832,59 @@ impl NkgApp {
                         .ctx()
                         .send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
-                if content_ui
-                    .add(
-                        egui::Button::new("打开  Ctrl+O")
-                            .min_size(egui::vec2(0.0, TITLE_BAR_CONTROL_HEIGHT)),
-                    )
-                    .clicked()
-                {
+                if content_ui.add(theme::primary("打开  Ctrl+O")).clicked() {
                     self.open_dialog();
                 }
-                let path_width = (content_rect.width() - 520.0).max(180.0);
-                let response = content_ui.add_sized(
-                    [path_width, TITLE_BAR_CONTROL_HEIGHT],
-                    egui::TextEdit::singleline(&mut self.path_input)
-                        .font(TextStyle::Monospace)
-                        .vertical_align(Align::Center),
+                let dirty = self.active().is_some_and(DocumentView::dirty);
+                let mut actions = content_ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("editor_actions")
+                        .max_rect(
+                            content_ui
+                                .available_rect_before_wrap()
+                                .shrink2(egui::vec2(4.0, 0.0)),
+                        )
+                        .layout(Layout::right_to_left(Align::Center)),
                 );
-                if self.path_input.is_empty() {
-                    content_ui.painter().text(
-                        egui::pos2(response.rect.left() + 4.0, response.rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        "输入文件路径后按 Enter",
-                        TextStyle::Monospace.resolve(content_ui.style()),
-                        content_ui.visuals().weak_text_color(),
-                    );
-                }
-                if response.lost_focus() && content_ui.input(|input| input.key_pressed(Key::Enter))
+                if dirty
+                    && actions
+                        .add(theme::primary("保存副本  Ctrl+Shift+S"))
+                        .clicked()
                 {
-                    self.open_path(PathBuf::from(self.path_input.trim()));
+                    self.save_copy_dialog(actions.ctx());
                 }
                 let edit_mode = self.active().is_some_and(|tab| tab.edit_mode);
-                if content_ui
-                    .add(
+                if actions
+                    .add_enabled(
+                        self.active().is_some(),
                         egui::Button::new(if edit_mode {
                             "退出编辑  Ctrl+E"
                         } else {
                             "编辑  Ctrl+E"
                         })
-                        .min_size(egui::vec2(0.0, TITLE_BAR_CONTROL_HEIGHT)),
+                        .selected(edit_mode),
                     )
                     .clicked()
                     && let Some(tab) = self.active_mut()
                 {
                     tab.toggle_edit_mode();
                 }
-                if self.active().is_some_and(DocumentView::dirty)
-                    && content_ui
-                        .add(
-                            egui::Button::new("保存副本  Ctrl+Shift+S")
-                                .min_size(egui::vec2(0.0, TITLE_BAR_CONTROL_HEIGHT)),
-                        )
-                        .clicked()
+                let response = content_ui.add_sized(
+                    [actions.available_width(), theme::CONTROL_HEIGHT],
+                    theme::field(&mut self.path_input, "输入文件路径后按 Enter")
+                        .font(TextStyle::Monospace),
+                );
+                if response.lost_focus() && content_ui.input(|input| input.key_pressed(Key::Enter))
                 {
-                    self.save_copy_dialog(content_ui.ctx());
+                    self.open_path(PathBuf::from(self.path_input.trim()));
                 }
-
                 let mut controls_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .id_salt("window_controls")
                         .max_rect(controls_rect)
                         .layout(Layout::left_to_right(Align::Center)),
                 );
+                controls_ui.spacing_mut().item_spacing.x = 3.0;
                 if window_control_button(&mut controls_ui, WindowControl::Minimize).clicked() {
                     controls_ui
                         .ctx()
@@ -2929,120 +2914,80 @@ impl NkgApp {
                             .send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
-            });
+            },
+        );
     }
 
     fn show_activity_bar(&mut self, root: &mut egui::Ui) {
         egui::Panel::left("activity")
-            .exact_size(48.0)
+            .exact_size(44.0)
             .resizable(false)
-            .frame(egui::Frame::NONE.fill(theme::SIDEBAR))
+            .show_separator_line(false)
+            .frame(egui::Frame::NONE)
             .show(root, |ui| {
-                ui.add_space(8.0);
-                ui.vertical_centered(|ui| {
-                    if activity_button(
-                        ui,
-                        "文",
-                        "资源管理器",
-                        self.sidebar_visible && self.sidebar_mode == SidebarMode::Explorer,
-                    ) {
-                        toggle_sidebar_mode(
-                            &mut self.sidebar_visible,
-                            &mut self.sidebar_mode,
-                            SidebarMode::Explorer,
-                        );
-                    }
-                    if activity_button(
-                        ui,
-                        "{}",
-                        "JSON/XML 结构",
-                        self.sidebar_visible && self.sidebar_mode == SidebarMode::Json,
-                    ) {
-                        toggle_sidebar_mode(
-                            &mut self.sidebar_visible,
-                            &mut self.sidebar_mode,
-                            SidebarMode::Json,
-                        );
-                    }
-                    if activity_button(
-                        ui,
-                        "模",
-                        "二进制模板",
-                        self.sidebar_visible && self.sidebar_mode == SidebarMode::Binary,
-                    ) {
-                        toggle_sidebar_mode(
-                            &mut self.sidebar_visible,
-                            &mut self.sidebar_mode,
-                            SidebarMode::Binary,
-                        );
-                    }
-                    if activity_button(
-                        ui,
-                        "搜",
-                        "搜索",
-                        self.sidebar_visible && self.sidebar_mode == SidebarMode::Search,
-                    ) {
-                        toggle_sidebar_mode(
-                            &mut self.sidebar_visible,
-                            &mut self.sidebar_mode,
-                            SidebarMode::Search,
-                        );
-                    }
-                    if activity_button(
-                        ui,
-                        "比",
-                        "文件对比",
-                        self.sidebar_visible && self.sidebar_mode == SidebarMode::Compare,
-                    ) {
-                        toggle_sidebar_mode(
-                            &mut self.sidebar_visible,
-                            &mut self.sidebar_mode,
-                            SidebarMode::Compare,
-                        );
+                theme::glass().inner_margin(4).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    for (mode, name) in [
+                        (SidebarMode::Explorer, "资源管理器"),
+                        (SidebarMode::Json, "JSON/XML 结构"),
+                        (SidebarMode::Binary, "二进制模板"),
+                        (SidebarMode::Search, "搜索"),
+                        (SidebarMode::Compare, "文件对比"),
+                    ] {
+                        let selected = self.sidebar_visible && self.sidebar_mode == mode;
+                        if activity_button(ui, mode, name, selected) {
+                            toggle_sidebar_mode(
+                                &mut self.sidebar_visible,
+                                &mut self.sidebar_mode,
+                                mode,
+                            );
+                        }
                     }
                 });
             });
     }
 
-    fn show_sidebar(&mut self, root: &mut egui::Ui) {
+    fn show_sidebar(&mut self, root: &mut egui::Ui, frost: theme::Frost) {
         if !self.sidebar_visible {
             return;
         }
-        egui::Panel::left("sidebar")
-            .default_size(280.0)
-            .size_range(220.0..=520.0)
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::PANEL)
-                    .stroke(egui::Stroke::new(1.0, theme::BORDER)),
-            )
-            .show(root, |ui| match self.sidebar_mode {
-                SidebarMode::Explorer => self.show_explorer(ui),
-                SidebarMode::Search => {
-                    let context = ui.ctx().clone();
-                    self.show_search(ui, &context);
-                }
-                SidebarMode::Json => {
-                    if self.active().is_some_and(|tab| tab.is_xml) {
-                        self.show_xml_outline(ui);
-                    } else {
-                        self.show_json_outline(ui);
+        frost.panel(
+            root,
+            egui::Panel::left("sidebar")
+                .default_size(220.0)
+                .size_range(200.0..=520.0),
+            theme::glass().inner_margin(7),
+            |ui| {
+                ui.set_min_width(ui.available_width());
+                match self.sidebar_mode {
+                    SidebarMode::Explorer => self.show_explorer(ui),
+                    SidebarMode::Search => {
+                        let context = ui.ctx().clone();
+                        self.show_search(ui, &context);
+                    }
+                    SidebarMode::Json => {
+                        if self.active().is_some_and(|tab| tab.is_xml) {
+                            self.show_xml_outline(ui);
+                        } else {
+                            self.show_json_outline(ui);
+                        }
+                    }
+                    SidebarMode::Binary => {
+                        let context = ui.ctx().clone();
+                        self.show_binary_template(ui, &context);
+                    }
+                    SidebarMode::Compare => {
+                        let context = ui.ctx().clone();
+                        self.show_compare(ui, &context);
                     }
                 }
-                SidebarMode::Binary => {
-                    let context = ui.ctx().clone();
-                    self.show_binary_template(ui, &context);
-                }
-                SidebarMode::Compare => {
-                    let context = ui.ctx().clone();
-                    self.show_compare(ui, &context);
-                }
-            });
+            },
+        );
     }
 
     fn show_explorer(&mut self, ui: &mut egui::Ui) {
         section_title(ui, "资源管理器");
-        if ui.button("＋ 打开文件").clicked() {
+        if ui.add(theme::primary("＋ 打开文件")).clicked() {
             self.open_dialog();
         }
         ui.label(
@@ -3053,19 +2998,27 @@ impl NkgApp {
         ui.add_space(8.0);
         ui.label(RichText::new("已打开的文件").strong());
         let mut selected = None;
-        for (index, tab) in self.tabs.iter().enumerate() {
-            if ui
-                .selectable_label(index == self.active_tab, format!("  {}", tab.name()))
-                .on_hover_text(tab.path.display().to_string())
-                .clicked()
-            {
-                selected = Some(index);
-            }
-        }
+        ScrollArea::vertical()
+            .max_height(ui.available_height() * 0.55)
+            .show(ui, |ui| {
+                for (index, tab) in self.tabs.iter().enumerate() {
+                    if ui
+                        .add(
+                            egui::Button::selectable(index == self.active_tab, tab.name())
+                                .truncate(),
+                        )
+                        .on_hover_text(tab.path.display().to_string())
+                        .clicked()
+                    {
+                        selected = Some(index);
+                    }
+                }
+            });
         if let Some(index) = selected {
             self.active_tab = index;
+            self.path_input = self.tabs[index].path.display().to_string();
         }
-        ui.add_space(12.0);
+        ui.separator();
         if let Some(tab) = self.active() {
             ui.label(RichText::new("文件信息").strong());
             if tab.formatted_json_temp.is_some() || tab.formatted_xml_temp.is_some() {
@@ -3103,10 +3056,7 @@ impl NkgApp {
         };
 
         let query_char_count = tab.query.chars().count();
-        let mut output = egui::TextEdit::singleline(&mut tab.query)
-            .hint_text("字面量搜索")
-            .desired_width(f32::INFINITY)
-            .show(ui);
+        let mut output = theme::field(&mut tab.query, "字面量搜索").show(ui);
         if focus_requested {
             output.response.request_focus();
         }
@@ -3128,7 +3078,7 @@ impl NkgApp {
         let response = output.response;
         let query_changed = response.changed();
         let submit = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .checkbox(&mut tab.ignore_ascii_case, "忽略 ASCII 大小写")
                 .changed()
@@ -3139,7 +3089,7 @@ impl NkgApp {
                 if ui.button("取消").clicked() {
                     tab.cancel_search();
                 }
-            } else if ui.button("搜索").clicked() {
+            } else if ui.add(theme::primary("搜索")).clicked() {
                 tab.start_search(context);
             }
         });
@@ -3161,16 +3111,13 @@ impl NkgApp {
             } else {
                 progress.scanned_bytes as f32 / progress.total_bytes as f32
             };
-            ui.add(
-                egui::ProgressBar::new(ratio.clamp(0.0, 1.0))
-                    .text(format!(
-                        "{} / {} · {} 个命中",
-                        format_bytes(progress.scanned_bytes),
-                        format_bytes(progress.total_bytes),
-                        progress.hit_count
-                    ))
-                    .animate(tab.search_task.is_some()),
-            );
+            ui.add(theme::progress(ratio).animate(tab.search_task.is_some()));
+            ui.label(format!(
+                "{} / {} · {} 个命中",
+                format_bytes(progress.scanned_bytes),
+                format_bytes(progress.total_bytes),
+                progress.hit_count
+            ));
         }
 
         if !tab.search_sessions.is_empty() {
@@ -3187,7 +3134,7 @@ impl NkgApp {
             ui.label("请先打开要解析的二进制文件");
             return;
         }
-        if ui.button("＋ 导入模板").clicked() {
+        if ui.add(theme::primary("＋ 导入模板")).clicked() {
             self.binary_template_dialog(context);
         }
 
@@ -3285,28 +3232,22 @@ impl NkgApp {
 
         if let Some((scanned, total)) = tab.json_index_progress {
             ui.label(format!("正在建立结构索引：{:.1}%", percent(scanned, total)));
-            ui.add(
-                egui::ProgressBar::new(if total == 0 {
-                    1.0
-                } else {
-                    (scanned as f32 / total as f32).clamp(0.0, 1.0)
-                })
-                .show_percentage(),
-            );
+            ui.add(theme::progress(if total == 0 {
+                1.0
+            } else {
+                (scanned as f32 / total as f32).clamp(0.0, 1.0)
+            }));
         }
         if let Some((scanned, total)) = tab.json_format_progress {
             ui.label(format!(
                 "正在格式化单行 JSON：{:.1}%",
                 percent(scanned, total)
             ));
-            ui.add(
-                egui::ProgressBar::new(if total == 0 {
-                    1.0
-                } else {
-                    (scanned as f32 / total as f32).clamp(0.0, 1.0)
-                })
-                .show_percentage(),
-            );
+            ui.add(theme::progress(if total == 0 {
+                1.0
+            } else {
+                (scanned as f32 / total as f32).clamp(0.0, 1.0)
+            }));
         }
         if let Some(error) = &tab.json_format_error {
             ui.colored_label(theme::ERROR, error);
@@ -3322,14 +3263,10 @@ impl NkgApp {
             );
         }
 
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut tab.json_filter)
-                .hint_text("筛选或跳转 Key")
-                .desired_width(f32::INFINITY),
-        );
+        let response = ui.add(theme::field(&mut tab.json_filter, "筛选或跳转 Key"));
         let jump_requested =
             response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        let jump_clicked = ui.button("跳转 Key").clicked();
+        let jump_clicked = ui.add(theme::primary("跳转 Key")).clicked();
         ui.add_space(4.0);
 
         let mut selected = None;
@@ -3372,7 +3309,7 @@ impl NkgApp {
                     .auto_shrink([false, false])
                     .show_rows(
                         ui,
-                        SEARCH_RESULT_ROW_HEIGHT,
+                        theme::CONTROL_HEIGHT,
                         tab.json_filter_matches.len(),
                         |ui, visible_rows| {
                             for match_index in visible_rows {
@@ -3385,9 +3322,12 @@ impl NkgApp {
                                     .collect::<Vec<_>>()
                                     .join(" › ");
                                 if ui
-                                    .selectable_label(
-                                        tab.selected_json_node == Some(node_id),
-                                        format!("{}  {path}", node.kind.icon()),
+                                    .add(
+                                        egui::Button::selectable(
+                                            tab.selected_json_node == Some(node_id),
+                                            format!("{}  {path}", node.kind.icon()),
+                                        )
+                                        .truncate(),
                                     )
                                     .clicked()
                                 {
@@ -3458,28 +3398,22 @@ impl NkgApp {
 
         if let Some((scanned, total)) = tab.xml_index_progress {
             ui.label(format!("正在建立结构索引：{:.1}%", percent(scanned, total)));
-            ui.add(
-                egui::ProgressBar::new(if total == 0 {
-                    1.0
-                } else {
-                    (scanned as f32 / total as f32).clamp(0.0, 1.0)
-                })
-                .show_percentage(),
-            );
+            ui.add(theme::progress(if total == 0 {
+                1.0
+            } else {
+                (scanned as f32 / total as f32).clamp(0.0, 1.0)
+            }));
         }
         if let Some((scanned, total)) = tab.xml_format_progress {
             ui.label(format!(
                 "正在格式化单行 XML：{:.1}%",
                 percent(scanned, total)
             ));
-            ui.add(
-                egui::ProgressBar::new(if total == 0 {
-                    1.0
-                } else {
-                    (scanned as f32 / total as f32).clamp(0.0, 1.0)
-                })
-                .show_percentage(),
-            );
+            ui.add(theme::progress(if total == 0 {
+                1.0
+            } else {
+                (scanned as f32 / total as f32).clamp(0.0, 1.0)
+            }));
         }
         if let Some(error) = &tab.xml_format_error {
             ui.colored_label(theme::ERROR, error);
@@ -3495,14 +3429,10 @@ impl NkgApp {
             );
         }
 
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut tab.xml_filter)
-                .hint_text("筛选或跳转节点名")
-                .desired_width(f32::INFINITY),
-        );
+        let response = ui.add(theme::field(&mut tab.xml_filter, "筛选或跳转节点名"));
         let jump_requested =
             response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        let jump_clicked = ui.button("跳转节点").clicked();
+        let jump_clicked = ui.add(theme::primary("跳转节点")).clicked();
         ui.add_space(4.0);
 
         let mut selected = None;
@@ -3543,7 +3473,7 @@ impl NkgApp {
                     .auto_shrink([false, false])
                     .show_rows(
                         ui,
-                        SEARCH_RESULT_ROW_HEIGHT,
+                        theme::CONTROL_HEIGHT,
                         tab.xml_filter_matches.len(),
                         |ui, visible_rows| {
                             for match_index in visible_rows {
@@ -3555,9 +3485,12 @@ impl NkgApp {
                                     .collect::<Vec<_>>()
                                     .join(" › ");
                                 if ui
-                                    .selectable_label(
-                                        tab.selected_xml_node == Some(node_id),
-                                        format!("<>  {path}"),
+                                    .add(
+                                        egui::Button::selectable(
+                                            tab.selected_xml_node == Some(node_id),
+                                            format!("<>  {path}"),
+                                        )
+                                        .truncate(),
                                     )
                                     .clicked()
                                 {
@@ -3617,7 +3550,7 @@ impl NkgApp {
             .map_or_else(|| "未选择左侧文件".into(), |tab| tab.name());
         ui.label(RichText::new("左侧").strong());
         ui.label(left_label);
-        if ui.button("选择右侧文件并开始对比").clicked() {
+        if ui.add(theme::primary("选择右侧文件并开始对比")).clicked() {
             self.compare_dialog(context);
         }
 
@@ -3651,30 +3584,24 @@ impl NkgApp {
             } else {
                 processed as f32 / total as f32
             };
-            ui.add(
-                egui::ProgressBar::new(ratio.clamp(0.0, 1.0))
-                    .text(format!(
-                        "规范化 {} / {}",
-                        format_bytes(processed),
-                        format_bytes(total)
-                    ))
-                    .animate(diff.structured_prepare_task.is_some()),
-            );
+            ui.add(theme::progress(ratio).animate(diff.structured_prepare_task.is_some()));
+            ui.label(format!(
+                "规范化 {} / {}",
+                format_bytes(processed),
+                format_bytes(total)
+            ));
         } else if let Some((compared, total)) = diff.block_progress {
             let ratio = if total == 0 {
                 1.0
             } else {
                 compared as f32 / total as f32
             };
-            ui.add(
-                egui::ProgressBar::new(ratio.clamp(0.0, 1.0))
-                    .text(format!(
-                        "{} / {}",
-                        format_bytes(compared),
-                        format_bytes(total)
-                    ))
-                    .animate(diff.block_task.is_some()),
-            );
+            ui.add(theme::progress(ratio).animate(diff.block_task.is_some()));
+            ui.label(format!(
+                "{} / {}",
+                format_bytes(compared),
+                format_bytes(total)
+            ));
         }
 
         let run_count = diff
@@ -3699,7 +3626,7 @@ impl NkgApp {
                 .collect::<Vec<_>>();
             ScrollArea::vertical().id_salt("block_diff_runs").show_rows(
                 ui,
-                22.0,
+                theme::CONTROL_HEIGHT,
                 difference_runs.len(),
                 |ui, rows| {
                     for row in rows {
@@ -3717,7 +3644,7 @@ impl NkgApp {
                             run.left.end.max(run.right.end)
                         );
                         if ui
-                            .selectable_label(false, label)
+                            .add(egui::Button::selectable(false, label).truncate())
                             .on_hover_text(format!(
                                 "左 {}..{}\n右 {}..{}",
                                 run.left.start, run.left.end, run.right.start, run.right.end
@@ -3747,109 +3674,98 @@ impl NkgApp {
         }
         let mut close = None;
         let mut select = None;
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), TAB_BAR_HEIGHT),
-            Layout::left_to_right(Align::Min),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                for (index, tab) in self.tabs.iter().enumerate() {
-                    let selected = index == self.active_tab;
-                    let name = if tab.dirty() {
-                        format!("{} ●", tab.name())
-                    } else {
-                        tab.name()
-                    };
-                    let path = tab.path.display().to_string();
-                    let font_id = TextStyle::Button.resolve(ui.style());
-                    let text_color = if selected {
-                        theme::TEXT_ON_SELECTION
-                    } else {
-                        ui.visuals().widgets.inactive.fg_stroke.color
-                    };
-                    let text_width = ui.fonts_mut(|fonts| {
-                        fonts
-                            .layout_no_wrap(name.clone(), font_id.clone(), text_color)
-                            .size()
-                            .x
-                    });
-                    let label_width = text_width + TAB_LABEL_HORIZONTAL_PADDING * 2.0;
-                    let tab_width = TAB_HORIZONTAL_PADDING * 2.0
-                        + label_width
-                        + TAB_CONTENT_GAP
-                        + TAB_CLOSE_SIZE;
-                    let (tab_rect, tab_response) = ui
-                        .allocate_exact_size(egui::vec2(tab_width, TAB_BAR_HEIGHT), Sense::click());
-                    let tab_response = tab_response.on_hover_text(path);
-                    let fill = if selected {
-                        theme::BACKGROUND
-                    } else {
-                        theme::PANEL
-                    };
-                    ui.painter().rect_filled(tab_rect, 0.0, fill);
-                    ui.painter().rect_stroke(
-                        tab_rect,
-                        0.0,
-                        egui::Stroke::new(1.0, theme::BORDER),
-                        egui::StrokeKind::Inside,
-                    );
-
-                    let label_rect = egui::Rect::from_center_size(
-                        egui::pos2(
-                            tab_rect.left() + TAB_HORIZONTAL_PADDING + label_width * 0.5,
-                            tab_rect.center().y,
-                        ),
-                        egui::vec2(label_width, TAB_LABEL_HEIGHT),
-                    );
-                    if selected {
-                        ui.painter().rect_filled(label_rect, 2.0, theme::SELECTION);
-                    }
-                    ui.painter().text(
-                        egui::pos2(
-                            label_rect.left() + TAB_LABEL_HORIZONTAL_PADDING,
-                            tab_rect.center().y,
-                        ),
-                        egui::Align2::LEFT_CENTER,
-                        name,
-                        font_id,
-                        text_color,
-                    );
-
-                    let close_rect = egui::Rect::from_center_size(
-                        egui::pos2(
-                            tab_rect.right() - TAB_HORIZONTAL_PADDING - TAB_CLOSE_SIZE * 0.5,
-                            tab_rect.center().y,
-                        ),
-                        egui::vec2(TAB_CLOSE_SIZE, TAB_CLOSE_SIZE),
-                    );
-                    let close_id = ui.make_persistent_id(("tab_close", index, &tab.path));
-                    let close_response = ui.interact(close_rect, close_id, Sense::click());
-                    if close_response.hovered() {
-                        ui.painter().rect_filled(
-                            close_rect,
-                            2.0,
-                            ui.visuals().widgets.hovered.weak_bg_fill,
-                        );
-                    }
-                    ui.painter().text(
-                        close_rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "×",
-                        FontId::proportional(13.0),
-                        if close_response.hovered() {
-                            theme::TEXT
+        ScrollArea::horizontal()
+            .id_salt("document_tabs")
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (index, tab) in self.tabs.iter().enumerate() {
+                        let selected = index == self.active_tab;
+                        let name = if tab.dirty() {
+                            format!("{} ●", tab.name())
                         } else {
-                            theme::MUTED
-                        },
-                    );
-
-                    if close_response.clicked() {
-                        close = Some(index);
-                    } else if tab_response.clicked() {
-                        select = Some(index);
+                            tab.name()
+                        };
+                        let color = if selected { theme::ACCENT } else { theme::TEXT };
+                        let galley = ui.painter().layout_no_wrap(
+                            name,
+                            TextStyle::Button.resolve(ui.style()),
+                            color,
+                        );
+                        let width = TAB_HORIZONTAL_PADDING * 2.0
+                            + galley.size().x
+                            + TAB_CONTENT_GAP
+                            + TAB_CLOSE_SIZE;
+                        let (rect, response) = ui.allocate_exact_size(
+                            egui::vec2(width, theme::CONTROL_HEIGHT),
+                            Sense::click(),
+                        );
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::WidgetType::Button,
+                                true,
+                                selected,
+                                galley.text(),
+                            )
+                        });
+                        let response = response.on_hover_text(tab.path.display().to_string());
+                        let fill = if selected {
+                            theme::SELECTION
+                        } else if response.hovered() {
+                            theme::HOVER
+                        } else {
+                            theme::PANEL
+                        };
+                        ui.painter().rect(
+                            rect,
+                            theme::RADIUS,
+                            fill,
+                            egui::Stroke::new(
+                                1.0,
+                                if response.has_focus() {
+                                    theme::ACCENT
+                                } else {
+                                    theme::BORDER
+                                },
+                            ),
+                            egui::StrokeKind::Inside,
+                        );
+                        ui.painter().galley(
+                            rect.left_center()
+                                + egui::vec2(TAB_HORIZONTAL_PADDING, -galley.size().y * 0.5),
+                            galley,
+                            color,
+                        );
+                        let close_rect = egui::Rect::from_center_size(
+                            rect.right_center()
+                                - egui::vec2(TAB_HORIZONTAL_PADDING + TAB_CLOSE_SIZE * 0.5, 0.0),
+                            egui::Vec2::splat(TAB_CLOSE_SIZE),
+                        );
+                        let close_id = ui.make_persistent_id(("tab_close", index, &tab.path));
+                        let close_response = ui.interact(close_rect, close_id, Sense::click());
+                        close_response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "关闭标签")
+                        });
+                        let hovered = close_response.hovered() || close_response.has_focus();
+                        if hovered {
+                            ui.painter()
+                                .rect_filled(close_rect, theme::RADIUS, theme::HOVER);
+                        }
+                        ui.painter().text(
+                            close_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            "×",
+                            FontId::proportional(17.0),
+                            if hovered { theme::TEXT } else { theme::MUTED },
+                        );
+                        if close_response.clicked() {
+                            close = Some(index);
+                        } else if response.clicked() {
+                            select = Some(index);
+                        }
                     }
-                }
-            },
-        );
+                });
+            });
         if let Some(index) = select {
             self.active_tab = index;
             self.path_input = self.tabs[index].path.display().to_string();
@@ -3859,7 +3775,7 @@ impl NkgApp {
         }
     }
 
-    fn show_search_results_panel(&mut self, root: &mut egui::Ui) {
+    fn show_search_results_panel(&mut self, root: &mut egui::Ui, frost: theme::Frost) {
         let should_show = self.search_comparison.is_some()
             || self
                 .active()
@@ -3871,22 +3787,21 @@ impl NkgApp {
         let compare_left = self.search_comparison_left.clone();
         let mut comparison_action = SearchComparisonAction::default();
         let mut chosen_source = None;
-        egui::Panel::bottom("search_results_panel")
-            .default_size(280.0)
-            .size_range(130.0..=620.0)
-            .resizable(true)
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::PANEL)
-                    .stroke(egui::Stroke::new(1.0, theme::BORDER)),
-            )
-            .show(root, |ui| {
+        frost.panel(
+            root,
+            egui::Panel::bottom("search_results_panel")
+                .default_size(248.0)
+                .size_range(130.0..=620.0)
+                .resizable(true),
+            theme::glass(),
+            |ui| {
                 if let Some(comparison) = &comparison {
                     comparison_action = show_search_comparison(ui, comparison);
                 } else if let Some(tab) = self.active_mut() {
                     chosen_source = show_search_results(ui, tab, compare_left.as_ref());
                 }
-            });
+            },
+        );
 
         if let Some(source) = chosen_source {
             self.choose_search_comparison_source(source);
@@ -3916,11 +3831,8 @@ impl NkgApp {
         egui::Panel::right("whole_file_overview")
             .exact_size(14.0)
             .resizable(false)
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::BACKGROUND)
-                    .inner_margin(egui::Margin::ZERO),
-            )
+            .show_separator_line(false)
+            .frame(egui::Frame::NONE.outer_margin(egui::Margin::symmetric(0, 3)))
             .show(root, |ui| {
                 let Some(tab) = self.active_mut() else {
                     return;
@@ -4005,20 +3917,7 @@ impl NkgApp {
                     egui::vec2((track.width() - 4.0).max(2.0), thumb_height),
                 );
                 let painter = ui.painter();
-                painter.rect_filled(track, 0.0, Color32::from_rgb(37, 37, 38));
-                painter.line_segment(
-                    [track.left_top(), track.left_bottom()],
-                    egui::Stroke::new(1.0, theme::BORDER),
-                );
-                painter.rect_filled(
-                    thumb,
-                    2.0,
-                    if response.hovered() || response.dragged() {
-                        Color32::from_rgb(117, 117, 117)
-                    } else {
-                        Color32::from_rgb(82, 82, 82)
-                    },
-                );
+                paint_scrollbar(painter, track, thumb, &response, true);
                 response.on_hover_text(format!("文件位置：{:.3}%", ratio * 100.0));
             });
     }
@@ -4028,48 +3927,46 @@ impl NkgApp {
             self.show_diff_editor(root);
             return;
         }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(theme::BACKGROUND))
-            .show(root, |ui| {
-                self.show_tabs(ui);
-                let Some(tab) = self.active_mut() else {
-                    ui.centered_and_justified(|ui| {
+        if self.active().is_none() {
+            egui::CentralPanel::no_frame().show(root, |ui| {
+                let bounds = ui.available_rect_before_wrap();
+                let size = egui::vec2(400.0_f32.min(bounds.width()), 208.0);
+                let card = egui::Rect::from_center_size(bounds.center(), size);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(card), |ui| {
+                    theme::glass().inner_margin(7).show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            ui.label(
-                                RichText::new("NKG Uni Text Edit")
-                                    .size(HOME_TITLE_SIZE)
-                                    .strong(),
-                            );
-                            ui.add_space(4.0);
+                            ui.add_space(6.0);
+                            ui.image((self.title_bar_icon.id(), egui::Vec2::splat(48.0)));
+                            ui.label(RichText::new("NKG Uni Text Edit").size(21.0).strong());
                             ui.label(
                                 RichText::new("面向上百 GB 文本的查看、补丁编辑、搜索与对比工具")
-                                    .size(HOME_SUBTITLE_SIZE)
                                     .color(theme::MUTED),
                             );
-                            ui.add_space(10.0);
+                            ui.add_space(6.0);
                             if ui
                                 .add_sized(
-                                    HOME_ACTION_SIZE,
-                                    egui::Button::new(
-                                        RichText::new("打开文件  Ctrl+O")
-                                            .size(HOME_ACTION_TEXT_SIZE),
-                                    ),
+                                    [148.0, theme::CONTROL_HEIGHT],
+                                    theme::primary("打开文件  Ctrl+O"),
                                 )
                                 .clicked()
                             {
                                 self.open_dialog();
                             }
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new("或将文件直接拖到此处")
-                                    .size(HOME_HINT_SIZE)
-                                    .color(theme::MUTED),
-                            );
+                            ui.label(RichText::new("或将文件直接拖到此处").color(theme::MUTED));
+                            ui.add_space(6.0);
                         });
                     });
-                    return;
+                });
+            });
+            return;
+        }
+        egui::CentralPanel::default()
+            .frame(theme::glass().fill(theme::BACKGROUND))
+            .show(root, |ui| {
+                self.show_tabs(ui);
+                let Some(tab) = self.active_mut() else {
+                    return; // The last tab was just closed.
                 };
-
                 show_document_bars(ui, tab);
                 show_text_window(ui, tab);
             });
@@ -4117,14 +4014,10 @@ impl NkgApp {
             egui::Order::Foreground,
             egui::Id::new("file_drop_overlay"),
         ));
-        painter.rect_filled(
-            screen.shrink(12.0),
-            8.0,
-            Color32::from_rgba_unmultiplied(0, 122, 204, 72),
-        );
-        painter.rect_stroke(
-            screen.shrink(12.0),
-            8.0,
+        painter.rect(
+            screen.shrink(8.0),
+            theme::RADIUS,
+            Color32::from_rgba_unmultiplied(23, 24, 29, 192),
             egui::Stroke::new(2.0, theme::ACCENT),
             egui::StrokeKind::Inside,
         );
@@ -4132,48 +4025,54 @@ impl NkgApp {
             screen.center(),
             egui::Align2::CENTER_CENTER,
             "释放鼠标以打开文件",
-            FontId::proportional(24.0),
-            Color32::WHITE,
+            FontId::proportional(20.0),
+            theme::ACCENT,
         );
     }
 
     fn show_diff_editor(&mut self, root: &mut egui::Ui) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(theme::BACKGROUND))
+            .frame(theme::glass().fill(theme::BACKGROUND))
             .show(root, |ui| {
                 let Some(diff) = &mut self.diff else {
                     return;
                 };
-                egui::Frame::NONE
-                    .fill(theme::PANEL)
-                    .stroke(egui::Stroke::new(1.0, theme::BORDER))
-                    .inner_margin(egui::Margin::symmetric(10, 6))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if let Some(kind) = diff.structured_kind {
-                                ui.colored_label(theme::JSON_KEY, kind.label());
-                                ui.separator();
+                theme::card().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(kind) = diff.structured_kind {
+                            ui.colored_label(theme::JSON_KEY, kind.label());
+                            ui.separator();
+                        }
+                        let width = ((ui.available_width() - 30.0) * 0.5).max(1.0);
+                        for (index, path) in
+                            [&diff.left_path, &diff.right_path].into_iter().enumerate()
+                        {
+                            if index != 0 {
+                                ui.colored_label(theme::ACCENT, "↔");
                             }
-                            ui.label(format!(
-                                "{}  ⇄  {}",
-                                diff.left_path.display(),
-                                diff.right_path.display()
-                            ));
-                        });
+                            ui.add_sized(
+                                [width, 20.0],
+                                egui::Label::new(path.display().to_string()).truncate(),
+                            );
+                        }
                     });
+                });
                 show_diff_navigation(ui, diff);
                 ui.separator();
                 show_diff_window(ui, diff);
             });
     }
 
-    fn show_status_bar(&mut self, root: &mut egui::Ui) {
-        egui::Panel::bottom("status")
-            .exact_size(24.0)
-            .frame(egui::Frame::NONE.fill(theme::STATUS))
-            .show(root, |ui| {
-                ui.visuals_mut().override_text_color = Some(theme::TEXT_ON_SELECTION);
+    fn show_status_bar(&mut self, root: &mut egui::Ui, frost: theme::Frost) {
+        frost.panel(
+            root,
+            egui::Panel::bottom("status").exact_size(32.0),
+            theme::glass().inner_margin(egui::Margin::symmetric(7, 2)),
+            |ui| {
+                ui.spacing_mut().interact_size.y = 20.0;
                 ui.horizontal_centered(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.0, theme::ACCENT);
                     if self.sidebar_mode == SidebarMode::Compare
                         && let Some(diff) = &self.diff
                     {
@@ -4213,7 +4112,7 @@ impl NkgApp {
                             let index = tab.document.index_status();
                             ui.label(index_label(index));
                             ui.separator();
-                            ui.label(BUILD_ID);
+                            ui.label(RichText::new(BUILD_ID).small().color(theme::MUTED));
                             ui.separator();
                             ui.label(format!(
                                 "{} · {}",
@@ -4231,7 +4130,8 @@ impl NkgApp {
                         ui.label(&self.global_message);
                     }
                 });
-            });
+            },
+        );
     }
 }
 
@@ -4277,11 +4177,12 @@ impl eframe::App for NkgApp {
         }
         self.handle_file_drop(&context);
         self.keyboard_shortcuts(&context);
-        self.show_top_bar(root);
-        self.show_status_bar(root);
+        let frost = self.backdrop.paint(root);
+        self.show_top_bar(root, frost);
+        self.show_status_bar(root, frost);
         self.show_activity_bar(root);
-        self.show_sidebar(root);
-        self.show_search_results_panel(root);
+        self.show_sidebar(root, frost);
+        self.show_search_results_panel(root, frost);
         self.show_file_overview(root);
         self.show_editor(root);
         self.show_file_drop_overlay(&context);
@@ -4303,19 +4204,22 @@ enum WindowControl {
 }
 
 fn window_control_button(ui: &mut egui::Ui, control: WindowControl) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(46.0, 40.0), Sense::click());
-    let hovered = response.hovered();
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(WINDOW_CONTROL_WIDTH, theme::CONTROL_HEIGHT),
+        Sense::click(),
+    );
+    let hovered = response.hovered() || response.has_focus();
     if hovered {
         let background = if matches!(control, WindowControl::Close) {
             Color32::from_rgb(196, 43, 28)
         } else {
-            Color32::from_rgb(62, 62, 64)
+            theme::HOVER
         };
-        ui.painter().rect_filled(rect, 0.0, background);
+        ui.painter().rect_filled(rect, theme::RADIUS, background);
     }
 
     let center = rect.center();
-    let stroke = egui::Stroke::new(1.2, Color32::from_rgb(230, 230, 230));
+    let stroke = egui::Stroke::new(1.2, theme::TEXT);
     match control {
         WindowControl::Minimize => {
             ui.painter().line_segment(
@@ -4363,12 +4267,14 @@ fn window_control_button(ui: &mut egui::Ui, control: WindowControl) -> egui::Res
         }
     }
 
-    response.on_hover_text(match control {
+    let label = match control {
         WindowControl::Minimize => "最小化",
         WindowControl::Maximize => "最大化",
         WindowControl::Restore => "还原",
         WindowControl::Close => "关闭",
-    })
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    response.on_hover_text(label)
 }
 
 fn show_window_resize_handles(root: &egui::Ui) {
@@ -4581,16 +4487,11 @@ fn show_diff_navigation(ui: &mut egui::Ui, diff: &mut DiffView) {
         }
 
         let mut ratio = diff.ratio;
-        if ui
-            .add_sized(
-                [ui.available_width().max(100.0) - 260.0, 20.0],
-                egui::Slider::new(&mut ratio, 0.0..=1.0)
-                    .show_value(false)
-                    .trailing_fill(true),
-            )
-            .drag_stopped()
-        {
+        let response = theme::position_slider(ui, &mut ratio);
+        if response.drag_stopped() || (response.changed() && !response.dragged()) {
             diff.load_ratio(ratio);
+        } else if response.dragged() {
+            diff.ratio = ratio;
         }
         ui.label(format!("{:.3}%", ratio * 100.0));
         let changes = diff
@@ -4614,6 +4515,7 @@ fn show_diff_window(ui: &mut egui::Ui, diff: &mut DiffView) {
         scroll_area = scroll_area.vertical_scroll_offset(0.0);
     }
     ui.spacing_mut().item_spacing.y = 0.0;
+    ui.spacing_mut().interact_size.y = row_height - 2.0;
     scroll_area.show_rows(ui, row_height, rows.len(), |ui, visible| {
         for index in visible {
             let row = rows[index];
@@ -4847,10 +4749,7 @@ fn show_search_comparison(
             },
         );
     if let Some(error) = read_error {
-        ui.colored_label(
-            Color32::from_rgb(244, 135, 113),
-            format!("读取对比结果失败：{error}"),
-        );
+        ui.colored_label(theme::ERROR, format!("读取对比结果失败：{error}"));
     }
     action
 }
@@ -4893,7 +4792,7 @@ fn show_search_comparison_source_header(
         egui::vec2(width.max(0.0), SEARCH_COMPARISON_HEADER_HEIGHT),
         Sense::hover(),
     );
-    ui.painter().rect_filled(rect, 0.0, theme::PANEL);
+    ui.painter().rect_filled(rect, theme::RADIUS, theme::PANEL);
     ui.painter().line_segment(
         [rect.left_bottom(), rect.right_bottom()],
         egui::Stroke::new(1.0, theme::BORDER),
@@ -5080,7 +4979,7 @@ fn show_search_results(
     if let Some(compare_left) = compare_left {
         ui.label(
             RichText::new(format!(
-                "左侧已选择：{}。请在当前或其他文件中点击另一组“⇄”。",
+                "左侧已选择：{}。请在当前或其他文件中点击另一组的“对比”。",
                 search_comparison_source_label(compare_left)
             ))
             .small()
@@ -5317,20 +5216,12 @@ fn show_search_results(
         ),
         egui::vec2((scrollbar_rect.width() - 4.0).max(1.0), thumb_height),
     );
-    ui.painter()
-        .rect_filled(scrollbar_rect, 0.0, Color32::from_rgb(37, 37, 38));
-    ui.painter().line_segment(
-        [scrollbar_rect.left_top(), scrollbar_rect.left_bottom()],
-        egui::Stroke::new(1.0, theme::BORDER),
-    );
-    ui.painter().rect_filled(
+    paint_scrollbar(
+        ui.painter(),
+        scrollbar_rect,
         thumb,
-        2.0,
-        if scrollbar_response.hovered() || scrollbar_response.dragged() {
-            Color32::from_rgb(117, 117, 117)
-        } else {
-            Color32::from_rgb(82, 82, 82)
-        },
+        &scrollbar_response,
+        max_top_row > 0,
     );
 
     if let Some(session_id) = toggle_session
@@ -5396,7 +5287,15 @@ fn show_search_session_header(
         egui::vec2(ui.available_width().max(1.0), SEARCH_RESULT_ROW_HEIGHT),
         Sense::hover(),
     );
-    ui.painter().rect_filled(rect, 0.0, theme::SIDEBAR);
+    ui.painter().rect_filled(
+        rect,
+        theme::RADIUS,
+        if is_compare_left {
+            theme::SELECTION
+        } else {
+            theme::BACKGROUND
+        },
+    );
     ui.painter().line_segment(
         [rect.left_bottom(), rect.right_bottom()],
         egui::Stroke::new(1.0, theme::BORDER),
@@ -5430,7 +5329,7 @@ fn show_search_session_header(
                 action.toggle = true;
             }
             if ui
-                .small_button(if is_compare_left { "左" } else { "⇄" })
+                .small_button(if is_compare_left { "左" } else { "对比" })
                 .on_hover_text(if is_compare_left {
                     "取消这组对比选择"
                 } else {
@@ -5701,8 +5600,8 @@ fn search_preview_layout(
     };
     let marked = TextFormat {
         font_id: FontId::monospace(13.0),
-        color: Color32::WHITE,
-        background: Color32::from_rgb(148, 60, 86),
+        color: theme::INK,
+        background: theme::ACCENT,
         ..Default::default()
     };
     let mut job = LayoutJob::default();
@@ -5873,36 +5772,32 @@ fn show_document_bars(ui: &mut egui::Ui, tab: &mut DocumentView) {
         if let Some(current) = current {
             let path = outline.path(current);
             let mut jump = None;
-            egui::Frame::NONE
-                .fill(theme::PANEL)
-                .stroke(egui::Stroke::new(1.0, theme::BORDER))
-                .inner_margin(egui::Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    egui::ScrollArea::horizontal()
-                        .id_salt(("json_breadcrumb", &tab.path))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("{}").color(theme::JSON_KEY));
-                                for (position, node_id) in path.iter().copied().enumerate() {
-                                    if position > 0 {
-                                        ui.label(RichText::new("›").color(theme::MUTED));
-                                    }
-                                    let node = &outline.nodes[node_id];
-                                    if ui
-                                        .button(format!(
-                                            "{} {}",
-                                            node.kind.icon(),
-                                            outline.label(node_id)
-                                        ))
-                                        .on_hover_text(format!("跳转到字节 {}", node.byte_start))
-                                        .clicked()
-                                    {
-                                        jump = Some((node_id, node.byte_start));
-                                    }
+            theme::card().show(ui, |ui| {
+                egui::ScrollArea::horizontal()
+                    .id_salt(("json_breadcrumb", &tab.path))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("{}").color(theme::JSON_KEY));
+                            for (position, node_id) in path.iter().copied().enumerate() {
+                                if position > 0 {
+                                    ui.label(RichText::new("›").color(theme::MUTED));
                                 }
-                            });
+                                let node = &outline.nodes[node_id];
+                                if ui
+                                    .button(format!(
+                                        "{} {}",
+                                        node.kind.icon(),
+                                        outline.label(node_id)
+                                    ))
+                                    .on_hover_text(format!("跳转到字节 {}", node.byte_start))
+                                    .clicked()
+                                {
+                                    jump = Some((node_id, node.byte_start));
+                                }
+                            }
                         });
-                });
+                    });
+            });
             if let Some((node_id, offset)) = jump {
                 let label = outline.label(node_id).to_owned();
                 tab.jump_to_json_node(node_id, offset, &label);
@@ -5920,31 +5815,27 @@ fn show_document_bars(ui: &mut egui::Ui, tab: &mut DocumentView) {
         if let Some(current) = current {
             let path = outline.path(current);
             let mut jump = None;
-            egui::Frame::NONE
-                .fill(theme::PANEL)
-                .stroke(egui::Stroke::new(1.0, theme::BORDER))
-                .inner_margin(egui::Margin::symmetric(8, 4))
-                .show(ui, |ui| {
-                    egui::ScrollArea::horizontal()
-                        .id_salt(("xml_breadcrumb", &tab.path))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                for (position, node_id) in path.iter().copied().enumerate() {
-                                    if position > 0 {
-                                        ui.label(RichText::new("›").color(theme::MUTED));
-                                    }
-                                    let node = &outline.nodes[node_id];
-                                    if ui
-                                        .button(format!("<{}>", outline.label(node_id)))
-                                        .on_hover_text(format!("跳转到字节 {}", node.byte_start))
-                                        .clicked()
-                                    {
-                                        jump = Some((node_id, node.byte_start));
-                                    }
+            theme::card().show(ui, |ui| {
+                egui::ScrollArea::horizontal()
+                    .id_salt(("xml_breadcrumb", &tab.path))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (position, node_id) in path.iter().copied().enumerate() {
+                                if position > 0 {
+                                    ui.label(RichText::new("›").color(theme::MUTED));
                                 }
-                            });
+                                let node = &outline.nodes[node_id];
+                                if ui
+                                    .button(format!("<{}>", outline.label(node_id)))
+                                    .on_hover_text(format!("跳转到字节 {}", node.byte_start))
+                                    .clicked()
+                                {
+                                    jump = Some((node_id, node.byte_start));
+                                }
+                            }
                         });
-                });
+                    });
+            });
             if let Some((node_id, offset)) = jump {
                 let label = outline.label(node_id).to_owned();
                 tab.jump_to_xml_node(node_id, offset, &label);
@@ -5955,55 +5846,52 @@ fn show_document_bars(ui: &mut egui::Ui, tab: &mut DocumentView) {
     if !tab.edit_mode {
         return;
     }
-    egui::Frame::NONE
-        .fill(theme::PANEL)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
-        .inner_margin(egui::Margin::symmetric(8, 6))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("编辑补丁：{} 行", tab.edits.len()))
-                        .strong()
-                        .color(theme::WARNING),
-                );
-                if ui
-                    .add_enabled(tab.editing_line.is_some(), egui::Button::new("撤销当前行"))
-                    .clicked()
-                {
-                    tab.revert_current_edit();
-                }
-                if ui
-                    .add_enabled(!tab.edits.is_empty(), egui::Button::new("撤销全部"))
-                    .clicked()
-                {
-                    tab.clear_all_edits();
-                }
-                ui.label(
-                    RichText::new("Ctrl+Shift+S 保存副本")
-                        .small()
-                        .color(theme::MUTED),
-                );
-            });
-            if let Some(byte_start) = tab.editing_line {
-                ui.label(
-                    RichText::new(format!("原文件字节 {byte_start}；允许输入换行"))
-                        .small()
-                        .color(theme::MUTED),
-                );
-                if egui::TextEdit::multiline(&mut tab.edit_buffer)
-                    .font(TextStyle::Monospace)
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(2)
-                    .show(ui)
-                    .response
-                    .changed()
-                {
-                    tab.update_current_edit();
-                }
-            } else {
-                ui.label("点击正文行号选择要编辑的完整文本行");
+    theme::card().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("编辑补丁：{} 行", tab.edits.len()))
+                    .strong()
+                    .color(theme::WARNING),
+            );
+            if ui
+                .add_enabled(tab.editing_line.is_some(), egui::Button::new("撤销当前行"))
+                .clicked()
+            {
+                tab.revert_current_edit();
             }
+            if ui
+                .add_enabled(!tab.edits.is_empty(), egui::Button::new("撤销全部"))
+                .clicked()
+            {
+                tab.clear_all_edits();
+            }
+            ui.label(
+                RichText::new("Ctrl+Shift+S 保存副本")
+                    .small()
+                    .color(theme::MUTED),
+            );
         });
+        if let Some(byte_start) = tab.editing_line {
+            ui.label(
+                RichText::new(format!("原文件字节 {byte_start}；允许输入换行"))
+                    .small()
+                    .color(theme::MUTED),
+            );
+            if egui::TextEdit::multiline(&mut tab.edit_buffer)
+                .margin(egui::Margin::symmetric(6, 4))
+                .font(TextStyle::Monospace)
+                .desired_width(f32::INFINITY)
+                .desired_rows(2)
+                .show(ui)
+                .response
+                .changed()
+            {
+                tab.update_current_edit();
+            }
+        } else {
+            ui.label("点击正文行号选择要编辑的完整文本行");
+        }
+    });
 }
 
 fn show_horizontal_scrollbar(
@@ -6070,27 +5958,46 @@ fn show_horizontal_scrollbar(
         egui::pos2(thumb_left, track.top() + 2.0),
         egui::vec2(thumb_width, (track.height() - 4.0).max(2.0)),
     );
-    ui.painter().rect_filled(track, 0.0, theme::PANEL);
-    ui.painter().line_segment(
-        [track.left_top(), track.right_top()],
-        egui::Stroke::new(1.0, theme::BORDER),
-    );
-    ui.painter().rect_filled(
+    paint_scrollbar(
+        ui.painter(),
+        track,
         thumb,
-        2.0,
-        if max_offset <= f32::EPSILON {
-            theme::BORDER
-        } else if response.hovered() || response.dragged() {
-            Color32::from_rgb(117, 117, 117)
-        } else {
-            Color32::from_rgb(82, 82, 82)
-        },
+        &response,
+        max_offset > f32::EPSILON,
     );
     if max_offset > f32::EPSILON {
         response
             .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
             .on_hover_text(format!("横向位置：{:.1}%", *offset / max_offset * 100.0));
     }
+}
+
+fn paint_scrollbar(
+    painter: &egui::Painter,
+    track: egui::Rect,
+    thumb: egui::Rect,
+    response: &egui::Response,
+    enabled: bool,
+) {
+    if !enabled {
+        return;
+    }
+    let opacity = if response.hovered() || response.dragged() {
+        theme::THUMB_HOVER_OPACITY
+    } else {
+        theme::THUMB_OPACITY
+    };
+    let mut size = thumb.size();
+    if track.width() > track.height() {
+        size.y = theme::THUMB_WIDTH;
+    } else {
+        size.x = theme::THUMB_WIDTH;
+    }
+    painter.rect_filled(
+        egui::Rect::from_center_size(thumb.center(), size),
+        theme::RADIUS,
+        theme::TEXT.gamma_multiply(opacity),
+    );
 }
 
 fn horizontal_scrollbar_geometry(
@@ -6656,7 +6563,7 @@ fn append_plain_text_syntax(job: &mut LayoutJob, text: &str, default_color: Colo
             } else if matches_ascii_case_insensitive(token, &["INFO", "NOTICE"]) {
                 theme::JSON_LITERAL
             } else if matches_ascii_case_insensitive(token, &["DEBUG", "TRACE"]) {
-                theme::MUTED
+                theme::LOG_DEBUG
             } else if token.len() > 1 && after < bytes.len() && matches!(bytes[after], b'=' | b':')
             {
                 theme::JSON_KEY
@@ -6688,26 +6595,83 @@ fn append_plain_text_syntax(job: &mut LayoutJob, text: &str, default_color: Colo
     }
 }
 
-fn activity_button(ui: &mut egui::Ui, icon: &str, tooltip: &str, selected: bool) -> bool {
+fn activity_button(ui: &mut egui::Ui, mode: SidebarMode, name: &str, selected: bool) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::Vec2::splat(theme::CONTROL_HEIGHT), Sense::click());
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, name));
+    let painter = ui.painter();
+    let hovered = response.hovered() || response.has_focus();
     let color = if selected {
-        Color32::WHITE
+        painter.rect_filled(rect, theme::RADIUS, theme::ACCENT);
+        theme::INK
     } else {
-        theme::MUTED
+        if hovered {
+            painter.rect_filled(rect, theme::RADIUS, theme::HOVER);
+        }
+        theme::TEXT
     };
-    ui.add_sized(
-        [42.0, 42.0],
-        egui::Button::new(RichText::new(icon).size(25.0).color(color))
-            .frame(false)
-            .selected(selected),
-    )
-    .on_hover_text(tooltip)
-    .clicked()
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect,
+            theme::RADIUS,
+            egui::Stroke::new(1.0, theme::TEXT),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let point = |x, y| rect.center() + egui::vec2(x, y);
+    let stroke = egui::Stroke::new(1.35, color);
+    let line = |x, y, a, b| painter.line_segment([point(x, y), point(a, b)], stroke);
+    let outline = |x, y, w, h| {
+        painter.rect_stroke(
+            egui::Rect::from_min_size(point(x, y), egui::vec2(w, h)),
+            1.0,
+            stroke,
+            egui::StrokeKind::Middle,
+        )
+    };
+    match mode {
+        SidebarMode::Explorer => {
+            outline(-3.5, -7.5, 10.0, 12.0);
+            line(-6.5, -4.5, -6.5, 7.5);
+            line(-6.5, 7.5, 3.5, 7.5);
+        }
+        SidebarMode::Json => {
+            outline(-7.0, -7.0, 5.0, 5.0);
+            outline(2.0, -1.5, 5.0, 4.0);
+            outline(2.0, 4.0, 5.0, 4.0);
+            line(-4.5, -2.0, -4.5, 6.0);
+            line(-4.5, 0.5, 2.0, 0.5);
+            line(-4.5, 6.0, 2.0, 6.0);
+        }
+        SidebarMode::Binary => {
+            outline(-5.0, -5.0, 10.0, 10.0);
+            outline(-2.0, -2.0, 4.0, 4.0);
+            for t in [-3.0, 0.0, 3.0] {
+                for edge in [-1.0, 1.0] {
+                    line(t, 5.0 * edge, t, 8.0 * edge);
+                    line(5.0 * edge, t, 8.0 * edge, t);
+                }
+            }
+        }
+        SidebarMode::Search => {
+            painter.circle_stroke(point(-1.5, -1.5), 5.5, stroke);
+            line(2.5, 2.5, 7.0, 7.0);
+        }
+        SidebarMode::Compare => {
+            for s in [-1.0, 1.0] {
+                line(-7.0 * s, -3.0 * s, 7.0 * s, -3.0 * s);
+                line(7.0 * s, -3.0 * s, 3.0 * s, -7.0 * s);
+                line(7.0 * s, -3.0 * s, 3.0 * s, s);
+            }
+        }
+    }
+    response.on_hover_text(name).clicked()
 }
 
 fn section_title(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(8.0);
-    ui.label(RichText::new(title.to_uppercase()).small().strong());
-    ui.add_space(6.0);
+    ui.label(RichText::new(title).size(15.0).strong());
+    ui.separator();
 }
 
 fn percent(value: u64, total: u64) -> f64 {

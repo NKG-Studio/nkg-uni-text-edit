@@ -1797,6 +1797,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "embed-resource",
+ "image",
  "nkg-text-engine",
  "quick-xml",
  "rfd",

@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 eframe.workspace = true
+image.workspace = true
 nkg-text-engine = { path = "../text-engine" }
 quick-xml.workspace = true
 rfd.workspace = true
